@@ -106,3 +106,17 @@ def test_empty_answer_keeps_last_known_data() -> None:
 
     assert _update(coordinator) == {"id": "10"}
     assert coordinator.new_meldingen == []
+
+
+def test_prio1_only_hides_other_meldingen() -> None:
+    """The API has no prio 1 filter, so the coordinator applies it."""
+    low = {"id": "11", "prio1": "0"}
+    high = {"id": "12", "prio1": "1"}
+    coordinator = _coordinator([_group("10")], [low, high], [low])
+    coordinator.prio1_only = True
+    coordinator.data = {"id": "9"}
+
+    assert _update(coordinator) == {"id": "9"}
+
+    assert _update(coordinator) == high
+    assert [m["id"] for m in coordinator.new_meldingen] == ["12"]

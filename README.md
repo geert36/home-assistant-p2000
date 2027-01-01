@@ -126,7 +126,7 @@ sensor:
 | `grip` | GRIP level (if applicable) |
 | `capcodes` | List of capcodes with descriptions |
 | `capcodes_str` | Capcodes as a single readable string |
-| `latitude` / `longitude` | Coordinates of the notification |
+| `latitude` / `longitude` | Coordinates of the notification, empty when the location is unknown |
 | `last_update_success` | `false` when the last API poll failed; the other attributes then hold the last known notification (possibly outdated) |
 
 You should get a sensor like the following with a lot of attributes.
@@ -151,7 +151,7 @@ The event carries the same attributes as the sensor (`melding`, `tekstmelding`, 
 Why use it instead of triggering on the sensor?
 - Two meldingen within one poll are both reported (the sensor only shows one).
 - The sensor shows the incident that was most recently active. When a follow-up arrives for an older incident, the sensor switches back to that older melding, which makes an automation on the sensor fire again for a melding you already handled. The event entity reports each message exactly once.
-- Meldingen that exist when Home Assistant starts (or when you change the options) are not reported as new. At most 10 events are fired per update, so an outage cannot flood your notifications.
+- Meldingen that exist when Home Assistant starts (or when you change the options) are not reported as new. At most 10 events are fired per update, so an outage cannot flood your notifications. Messages older than an hour are not reported either, because the API sometimes gives old meldingen a new id.
 
 On Home Assistant 2026.7 or newer, use the `event.received` trigger. It only fires for the event types you pick, and it ignores the entity becoming `unavailable` or `unknown`, so nothing fires when Home Assistant starts or the integration reloads. Add `vervolgmelding` to the list to be notified of follow-up messages too.
 

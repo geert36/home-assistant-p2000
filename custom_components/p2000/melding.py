@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
 import logging
+import re
 from typing import Any
 
 from .const import (
     EVENT_MELDING,
     EVENT_VERVOLGMELDING,
     MAX_EVENTS_PER_UPDATE,
+    MAX_MELDING_AGE_MINUTES,
     SEEN_IDS_LIMIT,
 )
 
@@ -27,6 +30,18 @@ def to_float(value: Any) -> float | None:
         return None
 
 
+def parse_location(data: dict[str, Any]) -> tuple[float | None, float | None]:
+    """Return (latitude, longitude), or (None, None) when unknown.
+
+    The API sends 0, 0 when it could not determine the location.
+    """
+    latitude = to_float(data.get("latitude"))
+    longitude = to_float(data.get("longitude"))
+    if latitude is None or longitude is None or (latitude == 0 and longitude == 0):
+        return None, None
+    return latitude, longitude
+
+
 def parse_prio1(value: Any) -> bool:
     """Interpret the prio1 field, which the API may send as int, str, or bool."""
     if isinstance(value, bool):
@@ -37,6 +52,7 @@ def parse_prio1(value: Any) -> bool:
 def melding_attributes(data: dict[str, Any]) -> dict[str, Any]:
     """Build the user-facing attributes for a single melding."""
     capcodes = data.get("capcodes") or []
+    latitude, longitude = parse_location(data)
 
     return {
         "melding": data.get("melding"),
@@ -57,8 +73,8 @@ def melding_attributes(data: dict[str, Any]) -> dict[str, Any]:
             for c in capcodes
             if isinstance(c, dict)
         ),
-        "latitude": to_float(data.get("latitude")),
-        "longitude": to_float(data.get("longitude")),
+        "latitude": latitude,
+        "longitude": longitude,
     }
 
 
@@ -114,6 +130,49 @@ def _id_sort_key(melding_id: str) -> tuple[int, int, str]:
     return (1, 0, melding_id)
 
 
+def melding_age(melding: dict[str, Any], now: datetime) -> timedelta | None:
+    """Return how long ago a melding was sent, or None when unclear.
+
+    The API gives ``datum`` as "31-12" (no year) and ``tijd`` as "12:03" or,
+    when there are follow-ups, "12:02 - 12:03"; the last time is used. ``now``
+    must be in the time zone of the API.
+    """
+    date_match = re.fullmatch(r"(\d{1,2})-(\d{1,2})", str(melding.get("datum")).strip())
+    times = re.findall(r"(\d{1,2}):(\d{2})", str(melding.get("tijd")))
+    if not date_match or not times:
+        return None
+
+    day, month = (int(part) for part in date_match.groups())
+    first, last = (tuple(int(part) for part in times[i]) for i in (0, -1))
+
+    ages = []
+    for year in (now.year - 1, now.year, now.year + 1):
+        try:
+            sent = datetime(year, month, day, *last, tzinfo=now.tzinfo)
+        except ValueError:
+            continue
+        # A range that passes midnight ends on the next day.
+        for moment in (sent, sent + timedelta(days=1)) if last < first else (sent,):
+            ages.append(now.astimezone(timezone.utc) - moment.astimezone(timezone.utc))
+
+    return min(ages, key=abs, default=None)
+
+
+def latest_prio1(groups: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the prio 1 melding of the most recently active group that has one."""
+    for group in groups:
+        if parse_prio1(group.get("prio1")):
+            return group
+        follow_ups = [
+            sub
+            for sub in group.get("subitems") or []
+            if isinstance(sub, dict) and parse_prio1(sub.get("prio1"))
+        ]
+        if follow_ups:
+            return max(follow_ups, key=lambda sub: _id_sort_key(str(sub.get("id"))))
+    return None
+
+
 class MeldingTracker:
     """Detect messages that were not seen in earlier updates.
 
@@ -126,17 +185,24 @@ class MeldingTracker:
         self,
         seen_limit: int = SEEN_IDS_LIMIT,
         max_new: int = MAX_EVENTS_PER_UPDATE,
+        max_age: timedelta = timedelta(minutes=MAX_MELDING_AGE_MINUTES),
     ) -> None:
         """Initialize the tracker."""
         self._seen: OrderedDict[str, None] | None = None
         self._seen_limit = seen_limit
         self._max_new = max_new
+        self._max_age = max_age
 
-    def update(self, groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def update(
+        self, groups: list[dict[str, Any]], now: datetime | None = None
+    ) -> list[dict[str, Any]]:
         """Return messages not seen before, oldest first.
 
         The first call only records what is currently there: after a start
-        or reload the existing meldingen are not reported as new.
+        or reload the existing meldingen are not reported as new. With
+        ``now``, messages that were sent too long ago are not reported either:
+        the API sometimes renumbers its meldingen, which makes old ones look
+        new. Messages without a readable time are always reported.
         """
         messages = [
             (message_id, message)
@@ -159,6 +225,16 @@ class MeldingTracker:
             self._seen[message_id] = None
         while len(self._seen) > self._seen_limit:
             self._seen.popitem(last=False)
+
+        if now is not None:
+            recent = [
+                (message_id, message)
+                for message_id, message in new
+                if (age := melding_age(message, now)) is None or age <= self._max_age
+            ]
+            if len(recent) < len(new):
+                _LOGGER.debug("Ignoring %s old meldingen", len(new) - len(recent))
+            new = recent
 
         if len(new) > self._max_new:
             _LOGGER.warning(

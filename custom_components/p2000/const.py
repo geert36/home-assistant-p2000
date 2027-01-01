@@ -13,6 +13,9 @@ EVENT_VERVOLGMELDING = "vervolgmelding"
 # Safety limits so an outage or a filter change cannot cause a flood of events.
 MAX_EVENTS_PER_UPDATE = 10
 SEEN_IDS_LIMIT = 500
+# The API sometimes gives old meldingen a new id; do not announce those again.
+MAX_MELDING_AGE_MINUTES = 60
+API_TIME_ZONE = "Europe/Amsterdam"
 
 CONF_ICON = "icon"
 CONF_GEMEENTEN = "gemeenten"
