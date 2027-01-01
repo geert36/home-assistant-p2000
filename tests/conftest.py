@@ -1,5 +1,7 @@
 """Shared fixtures for the P2000 tests."""
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -57,7 +59,12 @@ def make_entry(**data) -> MockConfigEntry:
 
 
 def make_group(melding_id: str, *sub_ids: str) -> dict:
-    """Create an API group: the first message plus follow-up messages."""
+    """Create an API group: the first message plus follow-up messages.
+
+    It is stamped with the current time, because old meldingen are not
+    announced as new.
+    """
+    sent = datetime.now(ZoneInfo("Europe/Amsterdam"))
     return {
         "id": melding_id,
         "melding": f"melding {melding_id}",
@@ -67,8 +74,8 @@ def make_group(melding_id: str, *sub_ids: str) -> dict:
         "plaats": "Zwolle",
         "postcode": "8031ER",
         "straat": "Teststraat",
-        "datum": "09-11",
-        "tijd": "18:54",
+        "datum": sent.strftime("%d-%m"),
+        "tijd": sent.strftime("%H:%M"),
         "prio1": "1",
         "lat": "52.5",
         "lon": "6.1",
