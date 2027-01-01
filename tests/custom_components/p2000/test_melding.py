@@ -1,10 +1,15 @@
 """Tests for the melding helpers and the new-message tracker."""
 
+from datetime import datetime, timedelta, timezone
+
 from custom_components.p2000.melding import (
     MeldingTracker,
     event_attributes,
     event_type_for,
     flatten_meldingen,
+    latest_prio1,
+    melding_age,
+    melding_attributes,
     parse_prio1,
     to_float,
 )
@@ -152,3 +157,81 @@ def test_tracker_ignores_messages_without_id() -> None:
     assert tracker.update([{"melding": "no id"}, _group("10")]) == [
         {"id": "10", "melding": "melding 10", "parent_id": None}
     ]
+
+
+def test_zero_coordinates_mean_unknown_location() -> None:
+    """The API sends 0, 0 when it does not know the location."""
+    for lat, lon in ((0, 0), ("0", "0"), ("0,0", "0.0"), (None, None), ("52.5", None)):
+        attrs = melding_attributes({"latitude": lat, "longitude": lon})
+        assert attrs["latitude"] is None
+        assert attrs["longitude"] is None
+
+
+def test_real_coordinates_are_kept() -> None:
+    """Known coordinates are passed on as floats."""
+    attrs = melding_attributes({"latitude": "52,5", "longitude": "6.1"})
+    assert (attrs["latitude"], attrs["longitude"]) == (52.5, 6.1)
+
+
+CET = timezone(timedelta(hours=1))
+
+
+def test_melding_age_reads_date_and_last_time() -> None:
+    """The year is missing and the time can be a range."""
+    now = datetime(2027, 1, 1, 0, 10, tzinfo=CET)
+
+    def minutes(datum, tijd):
+        return melding_age({"datum": datum, "tijd": tijd}, now) / timedelta(minutes=1)
+
+    assert minutes("01-01", "00:05") == 5
+    assert minutes("31-12", "23:50") == 20
+    assert minutes("31-12", "12:02 - 23:40") == 30
+    # A range across midnight, dated by its first or by its last message.
+    assert minutes("31-12", "23:58 - 00:03") == 7
+    assert minutes("01-01", "23:58 - 00:03") == 7
+    assert minutes("26-12", "12:24") > 5 * 24 * 60
+
+
+def test_melding_age_just_before_new_year() -> None:
+    """A melding stamped in the new year is not a year old."""
+    now = datetime(2026, 12, 31, 23, 59, tzinfo=CET)
+    age = melding_age({"datum": "01-01", "tijd": "00:00"}, now)
+    assert age == timedelta(minutes=-1)
+
+
+def test_melding_age_is_none_when_unreadable() -> None:
+    """Unknown formats give no age instead of an error."""
+    now = datetime(2027, 1, 1, 12, 0, tzinfo=CET)
+    for datum, tijd in ((None, None), ("", ""), ("2026-12-15", "09:00"), ("99-99", "12:00"), ("01-01", "x")):
+        assert melding_age({"datum": datum, "tijd": tijd}, now) is None
+
+
+def test_tracker_ignores_renumbered_old_meldingen() -> None:
+    """Old meldingen that come back with a new id are not new."""
+    now = datetime(2026, 12, 30, 15, 57, tzinfo=CET)
+    old = {"id": "20", "datum": "30-12", "tijd": "12:02 - 12:03"}
+    recent = {"id": "21", "datum": "30-12", "tijd": "15:56"}
+    unknown = {"id": "22"}
+    tracker = MeldingTracker()
+    tracker.update([_group("10")], now)
+
+    new = tracker.update([recent, old, unknown], now)
+
+    assert [m["id"] for m in new] == ["21", "22"]
+    assert tracker.update([recent, old, unknown], now) == []
+
+
+def test_latest_prio1_skips_other_meldingen() -> None:
+    """The first group with a prio 1 message counts, also for a follow-up."""
+    low = {"id": "3", "prio1": "0"}
+    upgraded = {
+        "id": "1",
+        "prio1": "0",
+        "subitems": [{"id": "4", "prio1": "1"}, {"id": "2", "prio1": "1"}],
+    }
+    high = {"id": "5", "prio1": "1"}
+
+    assert latest_prio1([low, high])["id"] == "5"
+    assert latest_prio1([low, upgraded, high])["id"] == "4"
+    assert latest_prio1([low]) is None
+    assert latest_prio1([]) is None

@@ -53,9 +53,9 @@ async def test_user_flow_creates_entry_with_normalized_data(
         "gemeenten": ["Zwolle"],
         "capcodes": ["123", "456"],
         "regios": ["17"],
-        "disciplines": ["2"],
-        "prio1": True,
+        "diensten": ["2"],
     }
+    assert entry.runtime_data.prio1_only is True
 
 
 async def test_user_flow_rejects_duplicate_name(

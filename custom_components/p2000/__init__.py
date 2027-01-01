@@ -30,7 +30,11 @@ CURRENT_CONFIG_ENTRY_VERSION = 2
 
 
 def _build_api_filter(config: dict[str, Any]) -> dict[str, Any]:
-    """Translate the stored configuration into an API filter."""
+    """Translate the stored configuration into an API filter.
+
+    The API silently ignores keys it does not know: disciplines are called
+    ``diensten``, and there is no prio 1 filter (see the coordinator).
+    """
     api_filter: dict[str, Any] = {}
     if config.get(CONF_GEMEENTEN):
         api_filter["gemeenten"] = config[CONF_GEMEENTEN]
@@ -39,9 +43,7 @@ def _build_api_filter(config: dict[str, Any]) -> dict[str, Any]:
     if config.get(CONF_REGIOS):
         api_filter["regios"] = config[CONF_REGIOS]
     if config.get(CONF_DISCIPLINES):
-        api_filter["disciplines"] = config[CONF_DISCIPLINES]
-    if config.get(CONF_PRIO1):
-        api_filter["prio1"] = True
+        api_filter["diensten"] = config[CONF_DISCIPLINES]
     return api_filter
 
 
@@ -63,6 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: P2000ConfigEntry) -> boo
         api=P2000Api(async_get_clientsession(hass)),
         api_filter=api_filter,
         update_interval=scan_interval,
+        prio1_only=bool(config.get(CONF_PRIO1)),
     )
     await coordinator.async_config_entry_first_refresh()
 

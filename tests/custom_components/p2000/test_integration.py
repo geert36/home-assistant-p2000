@@ -182,7 +182,8 @@ async def test_changing_options_reloads_with_new_filter(
     await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
-    assert mock_api.call_args.args[0] == {"regios": ["17"], "prio1": True}
+    assert mock_api.call_args.args[0] == {"regios": ["17"]}
+    assert entry.runtime_data.prio1_only is True
     assert entry.runtime_data.update_interval.total_seconds() == 60
 
 

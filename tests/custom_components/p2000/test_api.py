@@ -134,3 +134,17 @@ def test_invalid_json_and_unexpected_shape_raise() -> None:
         _get(_FakeSession(_FakeResponse(json_error=json.JSONDecodeError("bad", "doc", 0))))
     with pytest.raises(P2000ApiError):
         _get(_FakeSession(_FakeResponse(payload=["not", "a", "dict"])))
+
+
+def test_announcements_are_skipped() -> None:
+    """Pinned notices from AlarmeringDroid (negative id) are not meldingen."""
+    for notice_id in (-1, "-1"):
+        notice = {"id": notice_id, "tekstmelding": "App Update", "capcodes": [0]}
+
+        session = _FakeSession(
+            _FakeResponse(payload={"meldingen": [notice, {"id": "1"}]})
+        )
+        assert [g["id"] for g in _get(session)] == ["1"]
+
+        session = _FakeSession(_FakeResponse(payload={"meldingen": [notice]}))
+        assert _get(session) == []

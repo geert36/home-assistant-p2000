@@ -25,6 +25,17 @@ def _normalize_coordinates(melding: dict[str, Any]) -> None:
         melding["longitude"] = melding.pop("lon")
 
 
+def _is_announcement(melding: dict[str, Any]) -> bool:
+    """Return True for notices from AlarmeringDroid itself (negative id).
+
+    These are pinned to the top of the list and are not P2000 messages.
+    """
+    try:
+        return int(melding.get("id")) < 0
+    except (TypeError, ValueError):
+        return False
+
+
 class P2000Api:
     """Client for the P2000 API."""
 
@@ -97,7 +108,11 @@ class P2000Api:
                         _LOGGER.debug("No notifications found in API response.")
                         return []
 
-                    groups = [item for item in meldingen if isinstance(item, dict)]
+                    groups = [
+                        item
+                        for item in meldingen
+                        if isinstance(item, dict) and not _is_announcement(item)
+                    ]
                     for group in groups:
                         _normalize_coordinates(group)
                         for sub in group.get("subitems") or []:

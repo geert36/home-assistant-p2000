@@ -33,3 +33,12 @@ def test_migrate_mapping_normalizes_old_storage_shape() -> None:
     assert result[CONF_DISCIPLINES] == ["2"]
     assert result[CONF_PRIO1] is True
     assert result[CONF_ICON] == DEFAULT_ICON
+
+
+def test_api_filter_uses_the_names_the_api_knows() -> None:
+    """Unknown keys are ignored by the API, so the names matter."""
+    from custom_components.p2000 import _build_api_filter
+
+    assert _build_api_filter(
+        {"disciplines": ["2"], "capcodes": ["0803605"], "regios": [], "prio1": True}
+    ) == {"diensten": ["2"], "capcodes": ["0803605"]}
